@@ -19,45 +19,64 @@
   --ink: #2B2626;
   --accent: #7A3F4A;
   --machine: #2D4452;
-  --mw: min(100vw, 520px, 120vh);
+  --mw: 100vw;
+}
+@supports (width: min(1px, 2px)) {
+  :root { --mw: min(100vw, 520px, 120vh); }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; background: #D1A3A4; background: var(--bg); }
 body {
   margin: 0;
   min-height: 100vh;
-  min-height: 100dvh;
+  background: #D1A3A4;
   background: var(--bg);
+  color: #2B2626;
   color: var(--ink);
   font-family: "Courier Prime", "Courier New", Courier, monospace;
 }
+/* While the letter types, the page itself stays still: the paper moves, not the screen */
+html:not(.reading), html:not(.reading) body { height: 100%; overflow: hidden; }
 
 /* Old-photograph darkened corners and a little film grain (they ignore touches) */
 .vignette {
-  position: fixed; inset: 0; z-index: 30; pointer-events: none;
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 30; pointer-events: none;
   background: radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(80,30,40,.30) 100%);
 }
 .grain {
-  position: fixed; inset: 0; z-index: 29; pointer-events: none;
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 29; pointer-events: none;
   opacity: .16; mix-blend-mode: multiply;
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .6 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
 }
 
-/* The paper: it feeds up out of the typewriter as the letter is typed */
-#stage {
-  padding-top: var(--pt, 40vh);
-  padding-bottom: calc(var(--mh, 260px) + 28px);
+/* The paper window: the paper slides up through here, behind the typewriter */
+#paperwin {
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0;
+  overflow: hidden; z-index: 5;
 }
+#sheetwrap {
+  position: absolute; top: 0; left: 0; right: 0;
+  will-change: transform;
+}
+/* Once the letter is typed, the page becomes an ordinary scrolling page so it can be read */
+.reading #paperwin { position: static; overflow: visible; }
+.reading #sheetwrap { position: static; will-change: auto; }
+.reading #stage { padding-bottom: 288px; padding-bottom: calc(var(--mh, 260px) + 28px); }
+
 .sheet {
   position: relative;
+  width: 84%;
   width: calc(var(--mw) * .84);
   margin: 0 auto;
+  padding: 26px 20px 36px;
   padding: clamp(20px, 4.5vw, 34px) clamp(16px, 4vw, 30px) clamp(26px, 5vw, 44px);
+  background: #FBF6EE;
   background: var(--paper);
   box-shadow: 0 1px 2px rgba(60,20,30,.22), 0 10px 28px rgba(60,20,30,.18);
 }
 .text {
+  font-size: 16px;
   font-size: clamp(15px, 2.2vw, 18px);
   line-height: 1.7;
 }
@@ -65,11 +84,13 @@ body {
   margin: 0 0 1.4em;
   white-space: pre-wrap;
   overflow-wrap: break-word;
+  word-wrap: break-word;
 }
 .rest { color: transparent; }
 .cursor {
   display: inline-block;
   width: .6ch; height: 1.1em;
+  background: #7A3F4A;
   background: var(--accent);
   vertical-align: -.16em;
   animation: blink 1s steps(1) infinite;
@@ -78,17 +99,18 @@ body {
 
 /* The typewriter, fixed to the bottom of the screen and in front of the paper */
 #machine {
-  position: fixed; left: 50%; bottom: env(safe-area-inset-bottom, 0px);
-  transform: translateX(-50%);
-  width: var(--mw);
+  position: fixed; left: 0; right: 0; bottom: 0; bottom: env(safe-area-inset-bottom, 0px);
+  margin: 0 auto;
+  width: 100%; width: var(--mw);
   z-index: 12; pointer-events: none; line-height: 0;
 }
 #machine svg { width: 100%; height: auto; display: block; overflow: visible; }
 #machine-foot {
-  position: fixed; left: 50%; bottom: 0;
-  transform: translateX(-50%);
-  width: calc(var(--mw) * .96);
-  height: env(safe-area-inset-bottom, 0px);
+  position: fixed; left: 0; right: 0; bottom: 0;
+  margin: 0 auto;
+  width: 96%; width: calc(var(--mw) * .96);
+  height: 0; height: env(safe-area-inset-bottom, 0px);
+  background: #2D4452;
   background: var(--machine);
   z-index: 12; pointer-events: none;
 }
@@ -98,27 +120,34 @@ body {
 /* Start screen, only shown when JavaScript is running */
 #start {
   display: none;
-  position: fixed; inset: 0; z-index: 20;
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 20;
+  background: #D1A3A4;
   background: var(--bg);
   flex-direction: column; align-items: center; justify-content: center;
-  gap: 24px; padding: 24px; text-align: center;
+  padding: 24px; text-align: center;
   transition: opacity .6s ease;
 }
 .js #start { display: flex; }
 #start.gone { opacity: 0; pointer-events: none; }
-#start .for { margin: 0; font-size: clamp(20px, 5vw, 26px); color: #4B1F29; }
+#start .for { margin: 0 0 24px; font-size: 22px; font-size: clamp(20px, 5vw, 26px); color: #4B1F29; }
 
 button {
   font: inherit;
   font-size: 16px;
   min-height: 46px;
   padding: 10px 20px;
+  color: #7A3F4A;
   color: var(--accent);
+  background: #FBF6EE;
   background: var(--paper);
+  border: 1.5px solid #7A3F4A;
   border: 1.5px solid var(--accent);
   border-radius: 3px;
   cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
   -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 button:hover { background: #fff; }
 button:focus-visible { outline: 3px solid #4B1F29; outline-offset: 3px; }
@@ -127,13 +156,14 @@ button:active { transform: translateY(1px); }
 /* Skip, typing sound and music buttons, along the top */
 #controls {
   position: fixed; top: 0; left: 0; right: 0; z-index: 15;
-  display: flex; justify-content: center; gap: 8px;
-  padding: calc(env(safe-area-inset-top, 0px) + 10px) 12px 8px;
+  display: flex; flex-wrap: wrap; justify-content: center;
+  padding: 10px 8px 4px;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 10px);
   pointer-events: none;
 }
 #controls button {
   pointer-events: auto;
-  font-size: 13px; min-height: 38px; padding: 6px 14px;
+  font-size: 13px; min-height: 38px; padding: 6px 14px; margin: 0 4px 6px;
 }
 #controls.hidden { display: none; }
 
@@ -147,6 +177,7 @@ button:active { transform: translateY(1px); }
   .key { transition: none; }
 }
 </style>
+<noscript><style>html, html body { overflow: auto !important; height: auto !important; }</style></noscript>
 </head>
 <body>
 
@@ -162,11 +193,16 @@ button:active { transform: translateY(1px); }
 </div>
 
 <div id="stage">
-  <main class="sheet" id="sheet">
-    <div class="text" id="body" aria-hidden="true"></div>
-    <div class="sr-only" id="sr-copy"></div>
-  </main>
+  <div id="paperwin">
+    <div id="sheetwrap">
+      <main class="sheet" id="sheet">
+        <div class="text" id="body" aria-hidden="true"></div>
+        <div class="sr-only" id="sr-copy"></div>
+      </main>
+    </div>
+  </div>
 </div>
+<noscript><p style="position:relative;z-index:25;padding:24px;text-align:center;font-family:monospace;">Please turn on JavaScript to read this letter.</p></noscript>
 
 <div id="machine">
 <svg viewBox="0 0 400 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
@@ -228,8 +264,10 @@ var CONFIG = {
   "use strict";
 
   var $ = function (id) { return document.getElementById(id); };
+  var root = document.documentElement;
   var startEl = $("start");
   var stageEl = $("stage");
+  var wrap = $("sheetwrap");
   var bodyEl = $("body");
   var controls = $("controls");
   var skipBtn = $("skip");
@@ -242,6 +280,9 @@ var CONFIG = {
   var songNode = $("song-data");
   var songB64 = songNode ? (songNode.textContent || "").replace(/\s+/g, "") : "";
   var HAS_SONG = !!(CONFIG.song && songB64.length > 100);
+  var raf = window.requestAnimationFrame
+    ? function (f) { return window.requestAnimationFrame(f); }
+    : function (f) { return setTimeout(f, 16); };
 
   document.title = CONFIG.pageTitle;
   $("start-title").textContent = CONFIG.pageTitle;
@@ -276,52 +317,69 @@ var CONFIG = {
   var skipped = false;
   var finished = false;
   var started = false;
-  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  var progressAt = Date.now();
 
   /* ---------- Where the paper meets the typewriter ---------- */
   function metrics() {
     var r = machine.getBoundingClientRect();
-    return { top: r.top, h: r.height, limit: r.top + r.height * 0.085 - 10 };
+    return { h: r.height, limit: r.top + r.height * 0.085 - 10 };
   }
 
-  /* Sets the page up so the first line sits right at the typewriter roller */
+  /* ---------- Paper feed: the sheet slides up by a CSS transform as lines are typed ---------- */
+  var feedCur = 0, feedTarget = 0, feedRaf = 0;
+  function applyFeed(y) {
+    var v = "translate3d(0," + y.toFixed(1) + "px,0)";
+    wrap.style.webkitTransform = v;
+    wrap.style.transform = v;
+  }
+  function feedLoop() {
+    feedRaf = 0;
+    if (finished) return;
+    var d = feedTarget - feedCur;
+    if (Math.abs(d) < 0.4) { feedCur = feedTarget; applyFeed(feedCur); return; }
+    feedCur += d * 0.3;
+    applyFeed(feedCur);
+    feedRaf = raf(feedLoop);
+  }
+  function setFeed(y, instant) {
+    if (finished) return;
+    feedTarget = y;
+    if (instant || reduceMotion) { feedCur = y; applyFeed(y); return; }
+    if (!feedRaf) feedRaf = raf(feedLoop);
+  }
+  /* Keeps the line being typed sitting right on the roller */
+  function follow(cursorEl) {
+    var m = metrics();
+    var rel = cursorEl.getBoundingClientRect().bottom - wrap.getBoundingClientRect().top;
+    var y = m.limit - rel;
+    if (Math.abs(y - feedTarget) > 0.5) setFeed(y);
+  }
+
+  /* Sets the first line right at the roller. Runs before the letter starts */
   function layout() {
     var m = metrics();
-    document.documentElement.style.setProperty("--mh", Math.round(m.h) + "px");
+    root.style.setProperty("--mh", Math.round(m.h) + "px");
     if (started || !paras.length) return;
-    stageEl.style.setProperty("--pt", "0px");
     var p0 = paras[0];
     p0.el.insertBefore(p0.cursor, p0.rest);
-    var cb = p0.cursor.getBoundingClientRect().bottom + (window.pageYOffset || 0);
+    var rel = p0.cursor.getBoundingClientRect().bottom - wrap.getBoundingClientRect().top;
     if (p0.cursor.parentNode) p0.cursor.parentNode.removeChild(p0.cursor);
-    stageEl.style.setProperty("--pt", Math.max(24, Math.round(m.limit - cb)) + "px");
+    setFeed(m.limit - rel, true);
   }
 
-  /* ---------- Paper feed: smoothly rolls the page up as lines are typed ---------- */
-  var targetY = null;
-  var raf = 0;
-  function feedStep() {
-    raf = 0;
-    if (targetY === null) return;
-    var cur = window.pageYOffset || 0;
-    var d = targetY - cur;
-    if (Math.abs(d) < 0.5) { targetY = null; return; }
-    var mv = d * 0.22;
-    if (Math.abs(mv) < 1) mv = d > 0 ? Math.min(1, d) : Math.max(-1, d);
-    window.scrollTo(0, cur + mv);
-    if ((window.pageYOffset || 0) === cur) { targetY = null; return; }
-    raf = window.requestAnimationFrame(feedStep);
-  }
-  function feedTo(y) {
-    targetY = y;
-    if (!raf) raf = window.requestAnimationFrame(feedStep);
-  }
-  function keepInView(el) {
-    var m = metrics();
-    var cur = window.pageYOffset || 0;
-    var pending = targetY === null ? 0 : targetY - cur;
-    var over = (el.getBoundingClientRect().bottom - pending) - m.limit;
-    if (over > 0.5) feedTo((targetY === null ? cur : targetY) + over);
+  /* Switches to an ordinary scrolling page so the whole letter can be read */
+  function enterReading(sheetTop) {
+    if (feedRaf) feedRaf = 0;
+    wrap.style.webkitTransform = "";
+    wrap.style.transform = "";
+    root.classList.add("reading");
+    if (sheetTop >= 0) {
+      stageEl.style.paddingTop = Math.round(sheetTop) + "px";
+      window.scrollTo(0, 0);
+    } else {
+      stageEl.style.paddingTop = "0px";
+      window.scrollTo(0, Math.round(-sheetTop));
+    }
   }
 
   /* ---------- Typewriter keys that press down as letters appear ---------- */
@@ -331,28 +389,40 @@ var CONFIG = {
   });
   var keyNames = Object.keys(keyEls);
   function pressKey(ch) {
-    if (ch === "\n" || !keyNames.length) return;
-    var g = keyEls[ch === " " ? "space" : ch.toLowerCase()];
-    if (!g) g = keyEls[keyNames[Math.floor(Math.random() * keyNames.length)]];
-    g.classList.add("down");
-    setTimeout(function () { g.classList.remove("down"); }, 70);
+    try {
+      if (ch === "\n" || !keyNames.length) return;
+      var g = keyEls[ch === " " ? "space" : ch.toLowerCase()];
+      if (!g) g = keyEls[keyNames[Math.floor(Math.random() * keyNames.length)]];
+      g.classList.add("down");
+      setTimeout(function () { g.classList.remove("down"); }, 70);
+    } catch (e) {}
   }
 
-  /* ---------- Sound: typewriter clicks, bell and the song, all through one audio context ---------- */
+  /* ---------- Sound ---------- */
   var ctx = null, noiseBuf = null, soundOn = true;
+
+  /* Phones can leave the audio context asleep until a touch; this wakes it on any touch */
+  function wake() {
+    if (ctx && ctx.state !== "running") {
+      try { var r = ctx.resume(); if (r && r.catch) r.catch(function () {}); } catch (e) {}
+    }
+  }
+  ["touchend", "pointerdown", "click", "keydown"].forEach(function (ev) {
+    document.addEventListener(ev, wake, true);
+  });
 
   function initAudio() {
     try {
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       ctx = new AC();
-      if (ctx.state === "suspended") ctx.resume();
       try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}
+      wake();
       var len = Math.floor(ctx.sampleRate * 0.05);
       noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
       var d = noiseBuf.getChannelData(0);
       for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
-      /* a silent blip during the tap tells iPhones that this page may play sound */
+      /* a silent blip during the tap tells phones that this page may play sound */
       var blip = ctx.createBufferSource();
       blip.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
       blip.connect(ctx.destination);
@@ -360,8 +430,33 @@ var CONFIG = {
     } catch (e) { ctx = null; }
   }
 
+  /* iPhones mute web sounds when the silent switch is on, but not a playing audio element.
+     A silent looping track keeps the typing sounds audible. */
+  var quietEl = null;
+  function startQuietTrack() {
+    try {
+      if (!quietEl) {
+        var rate = 8000, n = rate;
+        var buf = new ArrayBuffer(44 + n * 2);
+        var v = new DataView(buf);
+        var put = function (o, s) { for (var i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+        put(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); put(8, "WAVE"); put(12, "fmt ");
+        v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+        v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true);
+        v.setUint16(34, 16, true); put(36, "data"); v.setUint32(40, n * 2, true);
+        quietEl = new Audio();
+        quietEl.loop = true;
+        quietEl.setAttribute("playsinline", "");
+        quietEl.src = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+      }
+      var pr = quietEl.play();
+      if (pr && pr.catch) pr.catch(function () {});
+    } catch (e) {}
+  }
+
   function typeSound(ch) {
-    if (!ctx || !soundOn || ctx.state !== "running" || ch === "\n") return;
+    if (!ctx || !soundOn || ch === "\n") return;
+    if (ctx.state !== "running") { wake(); return; }
     try {
       var t = ctx.currentTime;
       var space = ch === " ";
@@ -406,8 +501,8 @@ var CONFIG = {
   }
 
   /* ---------- The song ---------- */
-  /* First choice: a normal audio player (phones let these play even when the silent switch is on).
-     If that does not start, the song is played through the audio context instead. */
+  /* First choice: a normal audio player. If that does not start, the song is played
+     through the audio context instead. */
   var songBuf = null, songSrc = null, htmlAudio = null;
 
   function setMusicLabel(on) {
@@ -441,7 +536,7 @@ var CONFIG = {
   function playViaContext() {
     if (htmlAudio) { try { htmlAudio.pause(); } catch (e) {} }
     if (!ctx) { setMusicLabel(false); return; }
-    if (ctx.state === "suspended") { try { ctx.resume(); } catch (e) {} }
+    wake();
     var go = function () {
       try {
         var s = ctx.createBufferSource();
@@ -475,10 +570,12 @@ var CONFIG = {
   function playSong() {
     if (!HAS_SONG) return;
     stopSong();
-    var a = getPlayer();
-    try { a.currentTime = 0; } catch (e) {}
-    var pr;
-    try { pr = a.play(); } catch (e) { playViaContext(); return; }
+    var a, pr;
+    try {
+      a = getPlayer();
+      try { a.currentTime = 0; } catch (e) {}
+      pr = a.play();
+    } catch (e) { playViaContext(); return; }
     var watch = function () {
       setMusicLabel(true);
       /* if the player says it is playing but no time passes, switch to the audio context */
@@ -510,73 +607,90 @@ var CONFIG = {
     wakeLock = null;
   }
 
-  /* ---------- Typing ---------- */
-  function finishAll() {
+  /* ---------- Typing (a simple timer loop, so it works in every browser) ---------- */
+  var pi = 0, ci = 0, timer = 0;
+
+  function finishAll(sheetTop) {
+    if (finished) return;
+    finished = true;
+    if (timer) { clearTimeout(timer); timer = 0; }
+    var top = typeof sheetTop === "number" ? sheetTop : feedTarget;
     paras.forEach(function (p) {
       p.done.textContent = p.text;
       p.rest.textContent = "";
       if (p.cursor.parentNode) p.cursor.parentNode.removeChild(p.cursor);
     });
-    finished = true;
+    enterReading(top);
     letScreenSleep();
     skipBtn.hidden = true;
     soundBtn.hidden = true;
     if (!HAS_SONG) controls.classList.add("hidden");
   }
 
-  async function typeLetter() {
-    keepAwake();
-    if (reduceMotion) { finishAll(); return; }
-    for (var n = 0; n < paras.length; n++) {
-      var p = paras[n];
-      p.el.insertBefore(p.cursor, p.rest);
-      for (var i = 0; i < p.text.length; i++) {
-        if (skipped) return;
-        var ch = p.text.charAt(i);
-        p.done.textContent = p.text.slice(0, i + 1);
-        p.rest.textContent = p.text.slice(i + 1);
-        keepInView(p.cursor);
-        typeSound(ch);
-        pressKey(ch);
-        var wait = CONFIG.typingSpeedMs * (0.6 + Math.random() * 0.8);
-        if (".!?".indexOf(ch) > -1) wait += 260;
-        else if (",;:".indexOf(ch) > -1) wait += 120;
-        else if (ch === "\n") wait += 320;
-        await sleep(wait);
-      }
-      if (skipped) return;
-      if (n < paras.length - 1) {
+  function step() {
+    timer = 0;
+    if (skipped || finished) return;
+    var p = paras[pi];
+    if (!p) { bell(); finishAll(); return; }
+    if (!p.text.length) { pi++; ci = 0; timer = setTimeout(step, 0); return; }
+    if (ci === 0) p.el.insertBefore(p.cursor, p.rest);
+
+    var ch = p.text.charAt(ci);
+    ci++;
+    p.done.textContent = p.text.slice(0, ci);
+    p.rest.textContent = p.text.slice(ci);
+    progressAt = Date.now();
+    follow(p.cursor);
+    typeSound(ch);
+    pressKey(ch);
+
+    var wait = CONFIG.typingSpeedMs * (0.6 + Math.random() * 0.8);
+    if (".!?".indexOf(ch) > -1) wait += 260;
+    else if (",;:".indexOf(ch) > -1) wait += 120;
+    else if (ch === "\n") wait += 320;
+
+    if (ci >= p.text.length) {
+      pi++; ci = 0;
+      if (pi < paras.length) {
         if (p.cursor.parentNode) p.cursor.parentNode.removeChild(p.cursor);
         bell();
-        await sleep(CONFIG.pauseAfterParagraphMs);
+        wait = CONFIG.pauseAfterParagraphMs;
+      } else {
+        wait = 400;
       }
     }
-    if (skipped) return;
-    bell();
-    finishAll();
+    timer = setTimeout(step, wait);
   }
 
+  /* If typing ever stalls (a very strict phone or a blocked timer), show the whole letter */
+  setInterval(function () {
+    if (started && !finished && !skipped && Date.now() - progressAt > 7000 + CONFIG.pauseAfterParagraphMs) finishAll(24);
+  }, 1500);
+  document.addEventListener("visibilitychange", function () { progressAt = Date.now(); });
+
   /* ---------- Buttons ---------- */
+  /* a problem with sound must never stop the letter from typing */
+  function safely(fn) { try { fn(); } catch (e) { try { setMusicLabel(false); } catch (e2) {} } }
+
   $("open").addEventListener("click", function () {
     if (started) return;
     layout();
     started = true;
-    initAudio();
-    playSong();
+    progressAt = Date.now();
+    safely(initAudio);
+    safely(startQuietTrack);
+    safely(playSong);
     startEl.classList.add("gone");
     setTimeout(function () { startEl.style.display = "none"; }, 700);
     controls.classList.remove("hidden");
-    setTimeout(function () {
-      typeLetter().catch(function () { finishAll(); });
-    }, 500);
+    if (reduceMotion) { finishAll(24); return; }
+    keepAwake();
+    timer = setTimeout(step, 500);
   });
 
   skipBtn.addEventListener("click", function () {
     skipped = true;
-    targetY = null;
-    finishAll();
-    var sheetTop = $("sheet").getBoundingClientRect().top + (window.pageYOffset || 0);
-    window.scrollTo(0, Math.max(0, sheetTop - 64));
+    finishAll(70);
   });
 
   soundBtn.addEventListener("click", function () {
@@ -589,16 +703,17 @@ var CONFIG = {
   layout();
   window.addEventListener("load", layout);
   window.addEventListener("resize", layout);
-  window.addEventListener("orientationchange", layout);
+  window.addEventListener("orientationchange", function () { setTimeout(layout, 300); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
 
   /* ---------- Safety net: if anything goes wrong, show the whole letter ---------- */
   window.addEventListener("error", function () {
     try {
       startEl.style.display = "none";
-      if (!started) {
-        stageEl.style.setProperty("--pt", "24px");
-        paras.forEach(function (p) { p.done.textContent = p.text; p.rest.textContent = ""; });
+      if (!finished) {
+        finished = true;
+        paras.forEach(function (p) { p.done.textContent = p.text; p.rest.textContent = ""; if (p.cursor.parentNode) p.cursor.parentNode.removeChild(p.cursor); });
+        enterReading(24);
       }
     } catch (e) {}
   });
