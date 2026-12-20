@@ -86,7 +86,7 @@ html:not(.reading), html:not(.reading) body { height: 100%; overflow: hidden; }
   overflow-wrap: break-word;
   word-wrap: break-word;
 }
-.rest { color: transparent; }
+.rest { color: transparent; visibility: hidden; }
 .cursor {
   display: inline-block;
   width: .6ch; height: 1.1em;
@@ -171,11 +171,6 @@ button:active { transform: translateY(1px); }
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
   overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
 }
-@media (prefers-reduced-motion: reduce) {
-  .cursor { animation: none; }
-  #start { transition: none; }
-  .key { transition: none; }
-}
 </style>
 <noscript><style>html, html body { overflow: auto !important; height: auto !important; }</style></noscript>
 </head>
@@ -258,10 +253,8 @@ var CONFIG = {
   typingSpeedMs: 38,        /* lower = faster */
   pauseAfterParagraphMs: 700,
 
-  /* Phones with "Reduce Motion" switched on still get the typing and the sound.
-     Only the blinking cursor and the smooth sliding are switched off.
-     Set this to true to show the whole letter at once instead. */
-  skipTypingForReducedMotion: false
+  /* This letter always types out, whatever the phone's "Reduce Motion" setting says. */
+  build: "joan-marie-r9"
 };
 /* ================================================================= */
 
@@ -281,7 +274,8 @@ var CONFIG = {
   var machine = $("machine");
 
   var LETTER = Array.isArray(CONFIG.paragraphs) ? CONFIG.paragraphs.map(String) : [];
-  var reduceMotion = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  /* The device's Reduce Motion setting is only read so the ?debug strip can report it. It changes nothing. */
+  var deviceReduceMotion = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   var songNode = $("song-data");
   var songB64 = songNode ? (songNode.textContent || "").replace(/\s+/g, "") : "";
   var HAS_SONG = !!(CONFIG.song && songB64.length > 100);
@@ -337,7 +331,8 @@ var CONFIG = {
       }
       debugEl.textContent = "state: " + (finished ? "finished" : started ? "typing" : "waiting") +
         " | why: " + (finishedWhy || "-") + " | last error: " + lastError +
-        " | sound: " + (ctx ? ctx.state : "none") + " | reduce motion: " + reduceMotion +
+        " | sound: " + (ctx ? ctx.state : "none") + " | device reduce-motion setting: " + (deviceReduceMotion ? "on (ignored)" : "off") +
+        " | build: " + CONFIG.build + " | " + (/OS (\d+[_\d]*)/.exec(navigator.userAgent) || ["", "?"])[1].replace(/_/g, ".") +
         " | typed: " + pi + "/" + paras.length;
     } catch (e) {}
   }
@@ -367,7 +362,7 @@ var CONFIG = {
   function setFeed(y, instant) {
     if (finished) return;
     feedTarget = y;
-    if (instant || reduceMotion) { feedCur = y; applyFeed(y); return; }
+    if (instant) { feedCur = y; applyFeed(y); return; }
     if (!feedRaf) feedRaf = raf(feedLoop);
   }
   /* Keeps the line being typed sitting right on the roller */
@@ -708,7 +703,6 @@ var CONFIG = {
     startEl.classList.add("gone");
     setTimeout(function () { startEl.style.display = "none"; }, 700);
     controls.classList.remove("hidden");
-    if (reduceMotion && CONFIG.skipTypingForReducedMotion) { finishAll(24, "reduce motion setting"); return; }
     keepAwake();
     timer = setTimeout(step, 500);
   });
