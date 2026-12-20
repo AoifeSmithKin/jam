@@ -256,7 +256,12 @@ var CONFIG = {
   song: { title: "hunnybunssnuchims" },
 
   typingSpeedMs: 38,        /* lower = faster */
-  pauseAfterParagraphMs: 700
+  pauseAfterParagraphMs: 700,
+
+  /* Phones with "Reduce Motion" switched on still get the typing and the sound.
+     Only the blinking cursor and the smooth sliding are switched off.
+     Set this to true to show the whole letter at once instead. */
+  skipTypingForReducedMotion: false
 };
 /* ================================================================= */
 
@@ -318,6 +323,24 @@ var CONFIG = {
   var finished = false;
   var started = false;
   var progressAt = Date.now();
+  var finishedWhy = "";
+  var lastError = "none";
+  var debugOn = /[?&]debug(=|&|$)/.test(location.search);
+  var debugEl = null;
+  function showDebug() {
+    if (!debugOn) return;
+    try {
+      if (!debugEl) {
+        debugEl = document.createElement("div");
+        debugEl.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:40;background:rgba(255,255,255,.93);color:#000;font:11px/1.35 monospace;padding:6px 8px;pointer-events:none;word-break:break-all";
+        document.body.appendChild(debugEl);
+      }
+      debugEl.textContent = "state: " + (finished ? "finished" : started ? "typing" : "waiting") +
+        " | why: " + (finishedWhy || "-") + " | last error: " + lastError +
+        " | sound: " + (ctx ? ctx.state : "none") + " | reduce motion: " + reduceMotion +
+        " | typed: " + pi + "/" + paras.length;
+    } catch (e) {}
+  }
 
   /* ---------- Where the paper meets the typewriter ---------- */
   function metrics() {
@@ -357,6 +380,9 @@ var CONFIG = {
 
   /* Sets the first line right at the roller. Runs before the letter starts */
   function layout() {
+    try { layoutNow(); } catch (e) { lastError = "layout: " + e; }
+  }
+  function layoutNow() {
     var m = metrics();
     root.style.setProperty("--mh", Math.round(m.h) + "px");
     if (started || !paras.length) return;
@@ -402,8 +428,10 @@ var CONFIG = {
   var ctx = null, noiseBuf = null, soundOn = true;
 
   /* Phones can leave the audio context asleep until a touch; this wakes it on any touch */
+  var wokeAt = 0;
   function wake() {
     if (ctx && ctx.state !== "running") {
+      wokeAt = Date.now();
       try { var r = ctx.resume(); if (r && r.catch) r.catch(function () {}); } catch (e) {}
     }
   }
@@ -428,30 +456,6 @@ var CONFIG = {
       blip.connect(ctx.destination);
       blip.start(0);
     } catch (e) { ctx = null; }
-  }
-
-  /* iPhones mute web sounds when the silent switch is on, but not a playing audio element.
-     A silent looping track keeps the typing sounds audible. */
-  var quietEl = null;
-  function startQuietTrack() {
-    try {
-      if (!quietEl) {
-        var rate = 8000, n = rate;
-        var buf = new ArrayBuffer(44 + n * 2);
-        var v = new DataView(buf);
-        var put = function (o, s) { for (var i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
-        put(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); put(8, "WAVE"); put(12, "fmt ");
-        v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-        v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true);
-        v.setUint16(34, 16, true); put(36, "data"); v.setUint32(40, n * 2, true);
-        quietEl = new Audio();
-        quietEl.loop = true;
-        quietEl.setAttribute("playsinline", "");
-        quietEl.src = URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
-      }
-      var pr = quietEl.play();
-      if (pr && pr.catch) pr.catch(function () {});
-    } catch (e) {}
   }
 
   function typeSound(ch) {
@@ -501,9 +505,9 @@ var CONFIG = {
   }
 
   /* ---------- The song ---------- */
-  /* First choice: a normal audio player. If that does not start, the song is played
-     through the audio context instead. */
-  var songBuf = null, songSrc = null, htmlAudio = null;
+  /* The song plays through the same audio engine as the typing clicks, so if the clicks can be
+     heard, so can the song. If that engine cannot play it, a normal audio player takes over. */
+  var songBuf = null, songSrc = null, htmlAudio = null, songReq = 0;
 
   function setMusicLabel(on) {
     musicBtn.textContent = on ? "Music: on" : "Music: off";
@@ -528,16 +532,29 @@ var CONFIG = {
     } catch (e) {
       a.src = "data:audio/mpeg;base64," + songB64;
     }
-    a.addEventListener("error", function () { if (htmlAudio === a && !songSrc) playViaContext(); });
+    a.addEventListener("error", function () { setMusicLabel(false); });
     htmlAudio = a;
     return a;
   }
 
+  function playViaPlayer() {
+    if (songSrc) { try { songSrc.stop(0); } catch (e) {} songSrc = null; }
+    var a, pr;
+    try {
+      a = getPlayer();
+      try { a.currentTime = 0; } catch (e) {}
+      pr = a.play();
+    } catch (e) { setMusicLabel(false); return; }
+    if (pr && pr.then) pr.then(function () { setMusicLabel(true); }, function () { setMusicLabel(false); });
+    else setMusicLabel(true);
+  }
+
   function playViaContext() {
-    if (htmlAudio) { try { htmlAudio.pause(); } catch (e) {} }
-    if (!ctx) { setMusicLabel(false); return; }
+    if (!ctx) { playViaPlayer(); return; }
+    var mine = songReq;
     wake();
     var go = function () {
+      if (mine !== songReq) return;
       try {
         var s = ctx.createBufferSource();
         s.buffer = songBuf;
@@ -548,16 +565,21 @@ var CONFIG = {
         s.start(0);
         songSrc = s;
         setMusicLabel(true);
-      } catch (e) { setMusicLabel(false); }
+        /* if the audio engine is asleep and no time passes, hand over to the normal player */
+        setTimeout(function () {
+          if (mine === songReq && songSrc === s && ctx.currentTime < 0.3) playViaPlayer();
+        }, 2500);
+      } catch (e) { playViaPlayer(); }
     };
     if (songBuf) { go(); return; }
     try {
-      var pr = ctx.decodeAudioData(base64ToBuffer(songB64), function (b) { songBuf = b; go(); }, function () { setMusicLabel(false); });
+      var pr = ctx.decodeAudioData(base64ToBuffer(songB64), function (b) { songBuf = b; go(); }, function () { if (mine === songReq) playViaPlayer(); });
       if (pr && pr.catch) pr.catch(function () {});
-    } catch (e) { setMusicLabel(false); }
+    } catch (e) { playViaPlayer(); }
   }
 
   function stopSong() {
+    songReq++;
     if (songSrc) {
       var s = songSrc;
       songSrc = null;
@@ -570,21 +592,7 @@ var CONFIG = {
   function playSong() {
     if (!HAS_SONG) return;
     stopSong();
-    var a, pr;
-    try {
-      a = getPlayer();
-      try { a.currentTime = 0; } catch (e) {}
-      pr = a.play();
-    } catch (e) { playViaContext(); return; }
-    var watch = function () {
-      setMusicLabel(true);
-      /* if the player says it is playing but no time passes, switch to the audio context */
-      setTimeout(function () {
-        if (htmlAudio === a && !a.paused && a.currentTime < 0.3 && !songSrc) playViaContext();
-      }, 2500);
-    };
-    if (pr && pr.then) pr.then(watch, function () { playViaContext(); });
-    else watch();
+    if (ctx) playViaContext(); else playViaPlayer();
   }
 
   if (HAS_SONG) {
@@ -610,9 +618,10 @@ var CONFIG = {
   /* ---------- Typing (a simple timer loop, so it works in every browser) ---------- */
   var pi = 0, ci = 0, timer = 0;
 
-  function finishAll(sheetTop) {
+  function finishAll(sheetTop, why) {
     if (finished) return;
     finished = true;
+    finishedWhy = why || "typing complete";
     if (timer) { clearTimeout(timer); timer = 0; }
     var top = typeof sheetTop === "number" ? sheetTop : feedTarget;
     paras.forEach(function (p) {
@@ -627,12 +636,12 @@ var CONFIG = {
     if (!HAS_SONG) controls.classList.add("hidden");
   }
 
-  function step() {
-    timer = 0;
-    if (skipped || finished) return;
+  /* One typing step. Returns how many milliseconds to wait before the next one (or -1 to stop). */
+  function stepBody() {
+    if (skipped || finished) return -1;
     var p = paras[pi];
-    if (!p) { bell(); finishAll(); return; }
-    if (!p.text.length) { pi++; ci = 0; timer = setTimeout(step, 0); return; }
+    if (!p) { bell(); finishAll(undefined, "typing complete"); return -1; }
+    if (!p.text.length) { pi++; ci = 0; return 0; }
     if (ci === 0) p.el.insertBefore(p.cursor, p.rest);
 
     var ch = p.text.charAt(ci);
@@ -640,7 +649,7 @@ var CONFIG = {
     p.done.textContent = p.text.slice(0, ci);
     p.rest.textContent = p.text.slice(ci);
     progressAt = Date.now();
-    follow(p.cursor);
+    try { follow(p.cursor); } catch (e) { lastError = "follow: " + e; }
     typeSound(ch);
     pressKey(ch);
 
@@ -659,12 +668,29 @@ var CONFIG = {
         wait = 400;
       }
     }
+    return wait;
+  }
+
+  /* Runs a step and always lines up the next one, even if this one hit a problem */
+  var stepErrors = 0;
+  function step() {
+    timer = 0;
+    var wait = 60;
+    try {
+      wait = stepBody();
+      stepErrors = 0;
+    } catch (e) {
+      lastError = "typing step: " + e;
+      stepErrors++;
+      if (stepErrors > 20) { finishAll(24, "too many errors while typing"); return; }
+    }
+    if (wait < 0 || finished) return;
     timer = setTimeout(step, wait);
   }
 
   /* If typing ever stalls (a very strict phone or a blocked timer), show the whole letter */
   setInterval(function () {
-    if (started && !finished && !skipped && Date.now() - progressAt > 7000 + CONFIG.pauseAfterParagraphMs) finishAll(24);
+    if (started && !finished && !skipped && Date.now() - progressAt > 7000 + CONFIG.pauseAfterParagraphMs) finishAll(24, "typing stalled for 7 seconds");
   }, 1500);
   document.addEventListener("visibilitychange", function () { progressAt = Date.now(); });
 
@@ -678,26 +704,36 @@ var CONFIG = {
     started = true;
     progressAt = Date.now();
     safely(initAudio);
-    safely(startQuietTrack);
     safely(playSong);
     startEl.classList.add("gone");
     setTimeout(function () { startEl.style.display = "none"; }, 700);
     controls.classList.remove("hidden");
-    if (reduceMotion) { finishAll(24); return; }
+    if (reduceMotion && CONFIG.skipTypingForReducedMotion) { finishAll(24, "reduce motion setting"); return; }
     keepAwake();
     timer = setTimeout(step, 500);
   });
 
   skipBtn.addEventListener("click", function () {
     skipped = true;
-    finishAll(70);
+    finishAll(70, "Skip button");
   });
 
-  soundBtn.addEventListener("click", function () {
-    soundOn = !soundOn;
-    soundBtn.textContent = "Typing: " + (soundOn ? "on" : "off");
+  function refreshSoundLabel() {
+    var asleep = !!(ctx && started && soundOn && ctx.state !== "running");
+    soundBtn.textContent = asleep ? "Tap for sound" : "Typing: " + (soundOn ? "on" : "off");
     soundBtn.setAttribute("aria-pressed", String(soundOn));
+  }
+  soundBtn.addEventListener("click", function () {
+    /* a tap that has just woken the sound must not also switch the typing sound off */
+    if (Date.now() - wokeAt < 700 || (ctx && soundOn && ctx.state !== "running")) {
+      wake();
+      setTimeout(refreshSoundLabel, 300);
+      return;
+    }
+    soundOn = !soundOn;
+    refreshSoundLabel();
   });
+  setInterval(refreshSoundLabel, 800);
 
   /* ---------- Set up the layout now, and again once fonts and the screen size settle ---------- */
   layout();
@@ -706,17 +742,26 @@ var CONFIG = {
   window.addEventListener("orientationchange", function () { setTimeout(layout, 300); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
 
-  /* ---------- Safety net: if anything goes wrong, show the whole letter ---------- */
-  window.addEventListener("error", function () {
+  /* ---------- Safety net ---------- */
+  /* Only errors that come from this page itself are acted on. Errors from Safari extensions,
+     content blockers or other tools on the phone are ignored, so they cannot spoil the letter. */
+  var pageUrl = location.href.split("#")[0];
+  window.addEventListener("error", function (ev) {
     try {
+      var file = ev && ev.filename ? String(ev.filename).split("#")[0] : "";
+      lastError = ((ev && ev.message) || "error") + " (" + (file || "no file") + ")";
+      if (!file || file !== pageUrl) return;
       startEl.style.display = "none";
       if (!finished) {
         finished = true;
+        finishedWhy = "error in this page";
+        if (timer) { clearTimeout(timer); timer = 0; }
         paras.forEach(function (p) { p.done.textContent = p.text; p.rest.textContent = ""; if (p.cursor.parentNode) p.cursor.parentNode.removeChild(p.cursor); });
         enterReading(24);
       }
     } catch (e) {}
   });
+  if (debugOn) { showDebug(); setInterval(showDebug, 700); }
 })();
 </script>
 </body>
